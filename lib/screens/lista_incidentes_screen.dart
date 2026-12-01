@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../models/incidente.dart';
 import '../widgets/incidente_card.dart';
@@ -88,7 +89,9 @@ final List<Incidente> exemplos = [
 ];
 
 class ListaIncidentesScreen extends StatefulWidget {
-  const ListaIncidentesScreen({super.key});
+  final String papel;
+
+  const ListaIncidentesScreen({super.key, required this.papel});
 
   @override
   State<ListaIncidentesScreen> createState() => _ListaIncidentesScreenState();
@@ -97,6 +100,9 @@ class ListaIncidentesScreen extends StatefulWidget {
 class _ListaIncidentesScreenState extends State<ListaIncidentesScreen> {
   final colecao = FirebaseFirestore.instance.collection('incidentes');
   StatusIncidente? filtro;
+
+  // Analista só consulta; operador e admin podem criar e carregar exemplos.
+  bool get podeCriar => widget.papel == 'operador' || widget.papel == 'admin';
 
   Future<void> carregarExemplos() async {
     for (final exemplo in exemplos) {
@@ -131,7 +137,10 @@ class _ListaIncidentesScreenState extends State<ListaIncidentesScreen> {
     final novoStatus = await Navigator.push(
       context,
       MaterialPageRoute<StatusIncidente>(
-        builder: (context) => DetalheIncidenteScreen(incidente: incidente),
+        builder: (context) => DetalheIncidenteScreen(
+          incidente: incidente,
+          papel: widget.papel,
+        ),
       ),
     );
     if (novoStatus != null) {
@@ -154,7 +163,19 @@ class _ListaIncidentesScreenState extends State<ListaIncidentesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Incidentes')),
+      appBar: AppBar(
+        title: const Text('Incidentes'),
+        actions: [
+          Center(child: Text('Papel: ${widget.papel}')),
+          IconButton(
+            tooltip: 'Sair',
+            icon: const Icon(Icons.logout),
+            onPressed: () {
+              FirebaseAuth.instance.signOut();
+            },
+          ),
+        ],
+      ),
       body: StreamBuilder(
         stream: colecao.orderBy('abertoEm', descending: true).snapshots(),
         builder: (context, snapshot) {
@@ -169,10 +190,12 @@ class _ListaIncidentesScreenState extends State<ListaIncidentesScreen> {
               .toList();
           if (todos.isEmpty) {
             return Center(
-              child: ElevatedButton(
-                onPressed: carregarExemplos,
-                child: const Text('Carregar exemplos'),
-              ),
+              child: podeCriar
+                  ? ElevatedButton(
+                      onPressed: carregarExemplos,
+                      child: const Text('Carregar exemplos'),
+                    )
+                  : const Text('Nenhum incidente cadastrado.'),
             );
           }
           final visiveis = todos
@@ -183,18 +206,19 @@ class _ListaIncidentesScreenState extends State<ListaIncidentesScreen> {
 
           return Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      abrirNovoIncidente(proximoId(todos));
-                    },
-                    child: const Text('Novo incidente'),
+              if (podeCriar)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        abrirNovoIncidente(proximoId(todos));
+                      },
+                      child: const Text('Novo incidente'),
+                    ),
                   ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: Wrap(

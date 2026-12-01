@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../models/incidente.dart';
 import '../services/reputacao.dart';
@@ -5,8 +6,13 @@ import '../widgets/incidente_card.dart';
 
 class DetalheIncidenteScreen extends StatefulWidget {
   final Incidente incidente;
+  final String papel;
 
-  const DetalheIncidenteScreen({super.key, required this.incidente});
+  const DetalheIncidenteScreen({
+    super.key,
+    required this.incidente,
+    required this.papel,
+  });
 
   @override
   State<DetalheIncidenteScreen> createState() => _DetalheIncidenteScreenState();
@@ -14,6 +20,12 @@ class DetalheIncidenteScreen extends StatefulWidget {
 
 class _DetalheIncidenteScreenState extends State<DetalheIncidenteScreen> {
   StatusIncidente? escolhido;
+  bool excluindo = false;
+
+  // Analista e admin trocam o status; só o admin exclui.
+  bool get podeTrocarStatus =>
+      widget.papel == 'analista' || widget.papel == 'admin';
+  bool get podeExcluir => widget.papel == 'admin';
   Future<Map<String, dynamic>>? reputacao;
 
   @override
@@ -90,6 +102,59 @@ class _DetalheIncidenteScreenState extends State<DetalheIncidenteScreen> {
     );
   }
 
+  Future<void> excluir() async {
+    final confirmou = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Excluir incidente?'),
+        content: Text(
+          'O incidente #${widget.incidente.id} será apagado e não dá para '
+          'desfazer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context, false);
+            },
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context, true);
+            },
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirmou != true) {
+      return;
+    }
+
+    setState(() {
+      excluindo = true;
+    });
+    try {
+      await FirebaseFirestore.instance
+          .collection('incidentes')
+          .doc(widget.incidente.id)
+          .delete();
+      if (mounted) {
+        // Volta sem resultado, então a lista não tenta atualizar o status.
+        Navigator.pop(context);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          excluindo = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não foi possível excluir o incidente.')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final incidente = widget.incidente;
@@ -146,33 +211,56 @@ class _DetalheIncidenteScreenState extends State<DetalheIncidenteScreen> {
               child: const Text('Consultar de novo'),
             ),
           ],
-          const SizedBox(height: 16),
-          const Text('Status', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: StatusIncidente.values
-                .map(
-                  (opcao) => ChoiceChip(
-                    label: Text(opcao.texto),
-                    selected: opcao == status,
-                    onSelected: (_) {
-                      setState(() {
-                        escolhido = opcao;
-                      });
-                    },
-                  ),
-                )
-                .toList(),
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context, status);
-            },
-            child: const Text('Salvar atualização'),
-          ),
+          if (podeTrocarStatus) ...[
+            const SizedBox(height: 16),
+            const Text(
+              'Status',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: StatusIncidente.values
+                  .map(
+                    (opcao) => ChoiceChip(
+                      label: Text(opcao.texto),
+                      selected: opcao == status,
+                      onSelected: (_) {
+                        setState(() {
+                          escolhido = opcao;
+                        });
+                      },
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context, status);
+              },
+              child: const Text('Salvar atualização'),
+            ),
+          ],
+          if (podeExcluir) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: excluindo ? null : excluir,
+              icon: excluindo
+                  ? const SizedBox(
+                      height: 16,
+                      width: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.delete_outline),
+              label: const Text('Excluir incidente'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.red.shade700,
+                side: BorderSide(color: Colors.red.shade700),
+              ),
+            ),
+          ],
         ],
       ),
     );
